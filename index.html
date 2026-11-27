@@ -175,7 +175,7 @@ const STORAGE_KEY = "birdDatabase";
 const AUDIO_DB_NAME = "birdDatabaseFiles";
 const AUDIO_STORE = "audio";
 const BIRD_GROUPS = [
- "Buntings",
+  "Buntings",
   "Chats & flycatchers",
   "Corvids",
   "Ducks & geese",
@@ -821,9 +821,9 @@ function vocalCard(v, idx, total, speciesId) {
   </article>`;
 }
 function recordingHTML(r,i) {
-  const label=r.name || `Recording ${i+1}`;
-  const legacyClip=r.start!=="" || r.end!=="";
-  const audioSource=r.audioId ? "" : (r.url || "");
+  const label = r.name || `Recording ${i+1}`;
+  const legacyClip = r.start !== "" || r.end !== "";
+  const audioSource = r.audioId ? "" : (r.url || "");
   return `<div class="recording">
     <div>
       <div class="recording-name">${esc(label)}</div>
@@ -831,9 +831,8 @@ function recordingHTML(r,i) {
         ? `<audio controls preload="metadata" data-audio-id="${esc(r.audioId)}"></audio>`
         : audioSource
           ? `<audio controls preload="metadata" data-start="${esc(r.start ?? "")}" data-end="${esc(r.end ?? "")}" src="${esc(audioSource)}"></audio>`
-          : `<div class="field-note">Audio file unavailable. You may need to re-import your backup.</div>`}
+          : `<div class="field-note">Audio file unavailable.</div>`}
       ${r.sourceUrl ? `<small>Source: <a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener">Open original recording</a></small>` : ""}
-      ${!r.audioId && r.url ? `<small>${esc(r.url)}</small>` : ""}
       ${legacyClip && !r.audioId ? `<small>Legacy clip: ${r.start!==""?formatTime(r.start):"Beginning"} – ${r.end!==""?formatTime(r.end):"End"}</small>` : ""}
     </div>
   </div>`;
@@ -915,7 +914,7 @@ function vocalFormHTML(v) {
           <textarea name="notes" placeholder="Similar species, distinguishing features, useful observations...">${esc(v?.notes || "")}</textarea></div>
       </div>
       <div class="section-heading" style="margin-top:24px">
-        <div><h3>Audio recordings</h3><div class="field-note">Upload a downloaded and trimmed audio file (under 700 KB for cloud sync). You can also keep the original Xeno-canto link as a source.</div></div>
+        <div><h3>Audio recordings</h3><div class="field-note">Link a file from your GitHub <code>audio/</code> folder, or upload a local audio file (under 700 KB). You can also keep the original Xeno-canto link as a source.</div></div>
         <button type="button" class="secondary small" onclick="addRecordingRow()">＋ Add recording</button>
       </div>
       <div id="recordingRows">
@@ -929,18 +928,22 @@ function vocalFormHTML(v) {
   </section>`;
 }
 function recordingFormRow(r={},i=0) {
+  const existingPath = !r.audioId && r.url ? r.url : "";
   return `<div class="recording-form">
     <input type="hidden" name="recordingAudioId" value="${esc(r.audioId || "")}">
-    <input type="hidden" name="recordingOldUrl" value="${esc(r.url || "")}">
     <div class="recording-form-grid">
       <div class="field full">
-        <label>Upload trimmed audio file</label>
+        <label>GitHub audio filename (recommended)</label>
+        <input name="recordingPath" value="${esc(existingPath)}" placeholder="e.g. cc-song.m4a or audio/cc-song.m4a">
+        <div class="field-note">Type the filename from your GitHub <code>audio/</code> folder. Entering a filename here replaces any old local upload.</div>
+      </div>
+      <div class="field full">
+        <label>Or upload a local audio file (under 700 KB)</label>
         <input name="recordingFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac">
-        <div class="field-note">${r.audioId ? "An audio file is already saved. Choose a new file only if you want to replace it." : "Choose an audio file from your computer (MP3, WAV, M4A or OGG)."} </div>
         ${r.audioId ? `<div class="audio-preview">✓ Existing uploaded audio is saved</div>` : ""}
       </div>
       <div class="field full"><label>Source URL (optional)</label>
-        <input name="recordingSourceUrl" type="url" value="${esc(r.sourceUrl || (!r.audioId ? r.url || "" : ""))}" placeholder="https://www.xeno-canto.org/..."></div>
+        <input name="recordingSourceUrl" type="url" value="${esc(r.sourceUrl || "")}" placeholder="https://www.xeno-canto.org/..."></div>
       <div class="field full"><label>Recording label (optional)</label>
         <input name="recordingName" value="${esc(r.name || "")}" placeholder="e.g. Male song, dawn recording"></div>
     </div>
@@ -952,72 +955,78 @@ function addRecordingRow() {
 }
 async function saveVocalisation(event,id) {
   event.preventDefault();
-  const form=event.target;
-  const data=new FormData(form);
-  const rows=[...form.querySelectorAll(".recording-form")];
-  const recordings=[];
-  const newlyStoredIds=[];
+  const form = event.target;
+  const data = new FormData(form);
+  const rows = [...form.querySelectorAll(".recording-form")];
+  const recordings = [];
+  const newlyStoredIds = [];
   try {
-    for(const row of rows) {
-      const file=row.querySelector('[name="recordingFile"]').files[0];
-      const oldAudioId=row.querySelector('[name="recordingAudioId"]').value;
-      const oldUrl=row.querySelector('[name="recordingOldUrl"]').value;
-      const sourceUrl=row.querySelector('[name="recordingSourceUrl"]').value.trim();
-      const name=row.querySelector('[name="recordingName"]').value.trim();
-      let audioId=oldAudioId;
-      if(file) {
-        if(!file.type.startsWith("audio/") && !/\.(mp3|wav|ogg|m4a|aac)$/i.test(file.name)) {
+    for (const row of rows) {
+      const file = row.querySelector('[name="recordingFile"]').files[0];
+      const oldAudioId = row.querySelector('[name="recordingAudioId"]').value;
+      const rawPath = row.querySelector('[name="recordingPath"]').value.trim();
+      const sourceUrl = row.querySelector('[name="recordingSourceUrl"]').value.trim();
+      const name = row.querySelector('[name="recordingName"]').value.trim();
+
+      let audioId = oldAudioId;
+      let url = "";
+
+      if (rawPath) {
+        url = /^(https?:\/\/|audio\/)/i.test(rawPath) ? rawPath : `audio/${rawPath}`;
+        audioId = "";
+      } else if (file) {
+        if (!file.type.startsWith("audio/") && !/\.(mp3|wav|ogg|m4a|aac)$/i.test(file.name)) {
           throw new Error("Please choose a recognised audio file.");
         }
-        audioId=uid();
-        await putAudioFile(audioId,file);
+        audioId = uid();
+        await putAudioFile(audioId, file);
         newlyStoredIds.push(audioId);
       }
-      const url=audioId ? "" : (sourceUrl || oldUrl);
-      if(audioId || url) {
+
+      if (audioId || url) {
         recordings.push({
           audioId,
           url,
-          sourceUrl:sourceUrl || (audioId ? "" : url),
+          sourceUrl,
           name,
-          start:"",
-          end:""
+          start: "",
+          end: ""
         });
       }
     }
-  } catch(e) {
-    for(const newId of newlyStoredIds) await deleteAudioFile(newId);
+  } catch (e) {
+    for (const newId of newlyStoredIds) await deleteAudioFile(newId);
     alert(e.message || "There was a problem saving the audio file.");
     return;
   }
 
-  const v={
-    id:id || uid(),
-    category:data.get("category"),
-    name:data.get("name").trim(),
-    mnemonic:data.get("mnemonic").trim(),
-    description:data.get("description").trim(),
-    variation:data.get("variation").trim(),
-    context:data.get("context").trim(),
-    notes:data.get("notes").trim(),
+  const v = {
+    id: id || uid(),
+    category: data.get("category"),
+    name: data.get("name").trim(),
+    mnemonic: data.get("mnemonic").trim(),
+    description: data.get("description").trim(),
+    variation: data.get("variation").trim(),
+    context: data.get("context").trim(),
+    notes: data.get("notes").trim(),
     recordings
   };
-  const s=currentSpecies();
-  if(id) {
-    const index=s.vocalisations.findIndex(x=>x.id===id);
-    if(index>=0) {
-      const old=s.vocalisations[index];
-      const retained=new Set(recordings.map(r=>r.audioId).filter(Boolean));
-      for(const oldRecording of old.recordings || []) {
-        if(oldRecording.audioId && !retained.has(oldRecording.audioId)) {
+  const s = currentSpecies();
+  if (id) {
+    const index = s.vocalisations.findIndex(x => x.id === id);
+    if (index >= 0) {
+      const old = s.vocalisations[index];
+      const retained = new Set(recordings.map(r => r.audioId).filter(Boolean));
+      for (const oldRecording of old.recordings || []) {
+        if (oldRecording.audioId && !retained.has(oldRecording.audioId)) {
           await deleteAudioFile(oldRecording.audioId);
         }
       }
-      s.vocalisations[index]=v;
+      s.vocalisations[index] = v;
     }
   } else s.vocalisations.push(v);
   save(s.id);
-  editingVocalisation=null;
+  editingVocalisation = null;
   renderSpecies();
 }
 function editSpecies() {editingSpecies=true;renderSpecies();}
